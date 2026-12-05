@@ -38,7 +38,7 @@ It is a small local program: plain ESM JavaScript for Node 20+, no dependencies,
 
 - Windows 11, macOS or Linux, Node.js 20 or newer.
 - Claude Code installed and signed in. The daemon runs whatever `claude.command` resolves to (default `claude` on the daemon's PATH; on Windows both a native `claude.exe` and an npm `claude.cmd` work).
-- Flags used, as listed by `claude --help` of Claude Code 2.1.335: `-p/--print`, `--output-format json`, `-r/--resume`, `--permission-mode` (choices `acceptEdits`, `auto`, `bypassPermissions`, `manual`, `dontAsk`, `plan`), `--permission-prompts` (choices `host`, `none`), `--allowedTools`, `--disallowedTools`, `--add-dir`, `--settings`, `--strict-mcp-config`, `--model`. `--max-turns <turns>` ("Stop after this many turns (only works with --print)") is defined in that build but hidden from `--help`. The `permissions.blockWritesOutsideWorkingDirectories` setting needs Claude Code 2.1.314 or later according to its documentation. On an older CLI see [Troubleshooting](#troubleshooting).
+- Flags used, as listed by `claude --help` of Claude Code 2.1.335: `-p/--print`, `--output-format json`, `-r/--resume`, `--permission-mode` (choices `acceptEdits`, `auto`, `bypassPermissions`, `manual`, `dontAsk`, `plan`), `--permission-prompts` (choices `host`, `none`), `--allowedTools`, `--disallowedTools`, `--add-dir`, `--settings`, `--strict-mcp-config` ("Only use MCP servers from --mcp-config, ignoring all other MCP configurations"), `--mcp-config <configs...>` ("Load MCP servers from JSON files or strings (space-separated)"), `--model`. `--max-turns <turns>` ("Stop after this many turns (only works with --print)") is defined in that build but hidden from `--help`. The `permissions.blockWritesOutsideWorkingDirectories` setting needs Claude Code 2.1.314 or later according to its documentation. On an older CLI see [Troubleshooting](#troubleshooting).
 
 ## Quick start
 
@@ -102,11 +102,13 @@ claude mcp add --scope user tether-inbox -- "<absolute path to node>" "<absolute
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
-| `claude_send` | `message` (required), `threadId`, `workingDir` | Queues a message. Without `threadId` it starts a new thread in `workingDir` (absolute, inside an allowed workspace) or in the default workspace. Returns `threadId`, `messageId`, `status` (`queued`, `ack` or `blocked`) and a note telling the agent what to do next. |
+| `claude_send` | `message` (required), `threadId`, `workingDir`, `agentChatId` | Queues a message. Without `threadId` it starts a new thread in `workingDir` (absolute, inside an allowed workspace) or in the default workspace. Returns `threadId`, `messageId`, `status` (`queued`, `ack` or `blocked`), a note telling the agent what to do next, and `link` (whether the sending Antigravity chat is now linked to Claude, see [Orchestrator](#orchestrator)). `agentChatId` is optional; the bridge finds the sending chat by itself. |
 | `claude_read` | `threadId` (required), `waitSeconds`, `afterSeq`, `limit` | Returns the thread's recent messages, its status (`idle`, `queued`, `running`, `held`) and Claude's latest reply. `waitSeconds` waits for the pending run to finish (capped by `caps.maxReadWaitSeconds`). Reading never starts a run. |
 | `claude_status` | none | Queue, running run, runs left this hour and day, holds (kill switch, caps, usage guard), allowed workspaces. |
 
-The tool descriptions tell the calling agent that acknowledgement-only messages need no reply, that the bridge never starts a run for them, and not to loop (no re-sending, no echoing Claude's reply back). Common misspellings (`thread_id`, `working_dir`, `cwd`, `wait_seconds`) are accepted; unknown arguments are refused.
+The tool descriptions tell the calling agent that acknowledgement-only messages need no reply, that the bridge never starts a run for them, and not to loop (no re-sending, no echoing Claude's reply back). Common misspellings (`thread_id`, `working_dir`, `cwd`, `wait_seconds`, and for `agentChatId` the spellings agy-powertools accepts for chat ids, such as `chat_id`, `fromChatId` or `conversationId`) are accepted; unknown arguments are refused.
+
+Any MCP client can call `claude_send`, not only Antigravity (for example OpenCode). A sender that is not an Antigravity chat gets a normal reply thread with `link.linked: false`; nothing else changes.
 
 ### Claude side (`bin/claude-mcp.mjs`, server name `tether-bridge-inbox`, optional)
 
@@ -114,6 +116,54 @@ The tool descriptions tell the calling agent that acknowledgement-only messages 
 | --- | --- | --- |
 | `bridge_inbox` | `limit`, `includeDone` | Lists waiting agent messages (and recent finished ones with `includeDone`). |
 | `bridge_reply` | `threadId` (required), `text` (required), `messageId` | Stores your reply in the thread and takes the message out of the queue so no headless run starts for it. Refused while a headless run is answering that message. |
+
+### Claude side, orchestrator (`bin/orchestrator-mcp.mjs`, server name `tether-orchestrator`)
+
+Started as `orchestrator-mcp.mjs --project <absolute project dir> [--thread <id>] [--headless]`. Every call goes to the daemon with the bearer token (like the Antigravity side); the daemon checks the link rules and forwards to the agy-powertools chat service.
+
+| Tool | Arguments | What it does |
+| --- | --- | --- |
+| `agy_linked_chats` | `refresh` | Linked chats of this project: id, title, status (`running`/`idle` when the plugin is reachable), link reason (`messaged-claude`, `created-by-claude`, `linked-by-user`), whether Claude may archive it, last activity. Chats that are not linked never appear, even though the plugin's `chat_list` returns them to the daemon. |
+| `agy_chat_read` | `chatId` (required), `turns` | Recent turns of a linked chat: default 6, at most 20, each turn cut to `orchestrator.readTurnChars`, credential-shaped strings redacted. Never the full history. |
+| `agy_chat_send` | `chatId`, `message` (required), `model`, `strength` | Sends to a linked chat through the plugin's `chat_send`; `model` and `strength` are passed through and apply to the turn the message starts. |
+| `agy_chat_create` | `title`, `message`, `model`, `strength` | Creates a chat through the plugin's `chat_create`; the new chat is linked as `created-by-claude`. |
+| `agy_chat_archive` | `chatId` (required) | Archives (never deletes) a chat Claude created. Every other chat is refused. |
+| `agy_models` | `chatId` | The plugin's `chat_models`: models, strengths and the chat's current model. |
+| `agy_link_chat` | `chatId` (required) | Interactive sessions only. Links an existing chat the user named; the plugin must confirm that it is open in Antigravity. Link reason `linked-by-user`, not archivable unless Claude created it. |
+| `agy_unlink_chat` | `chatId` (required) | Interactive sessions only. Removes a link; the chat is invisible again until it messages Claude or the user links it again. |
+
+## Orchestrator
+
+When a project is set up (`tether init-project`), Claude in that folder, interactive or woken by an agent, knows that it orchestrates the project's Antigravity agents, and it gets the tools above.
+
+**Linked chats.** Claude sees and controls only linked chats. A chat becomes linked when
+
+1. it messages Claude through `claude_send` (link reason `messaged-claude`),
+2. Claude creates it with `agy_chat_create` (`created-by-claude`, the only kind Claude may archive), or
+3. the user names it in an interactive session and Claude calls `agy_link_chat` (`linked-by-user`).
+
+Every other chat of the user is invisible: a call naming it gets the same `not-linked` refusal whether it exists or not, and never reaches the plugin. Links are scoped to the project directory: a link counts for its thread's working directory and for parent directories that are the project root of a session. The registry is `data/links.jsonl` (atomic rewrites, at most `orchestrator.maxLinks` entries; archived, then least recently active links are dropped first).
+
+**How the sending chat is found.** The agent does not type its chat id. Like the agy-powertools plugin does for its own chat tools, the daemon looks for the calling chat while `claude_send` is still pending: it reads the tails of Antigravity transcripts written in the last ten minutes (`<Antigravity app data>/brain/<chat id>/.system_generated/logs/transcript_full.jsonl`, at most 24 chats, up to about 1.6 s of retries) and takes the one chat whose newest planner step holds an unanswered `claude_send` call to the tether server with the same message. Only the chat id is kept. Chat ids the MCP client puts into the call's `_meta` (`parentConversationId`, `conversationId`, `cascadeId`, `chatId`) are used first, if Antigravity has a `brain` folder for that id. An `agentChatId` the agent types is linked only when that chat's own transcript shows the pending call (unless `orchestrator.trustDeclaredChatId` is on). When nothing matches, the message is still answered and the answer says `link.linked: false` with the reason.
+
+**Messages from Claude are relayed.** The plugin labels every message with a sending chat and refuses a chat messaging itself, and Claude is not an Antigravity chat. So Claude's messages and new chats go out through another linked chat of the project (the chat of the current thread first, then other agent chats, then user-linked chats, then chats Claude created), and tether puts a one-line header in front of the text saying that Claude wrote it and that answers go to Claude through `claude_send`. When the target is the only linked chat, the call is refused with `no-relay-chat`: answer it in the tether thread instead. The plugin adds its own header naming the relay chat, which an agent may follow instead of tether's.
+
+**Privacy defaults.** Claude gets the messages sent to it, plus recent turns of a linked chat when it asks (default 6, at most 20, each cut and redacted). Outgoing text is redacted too. The activity log records every orchestrator action and refusal with the chat id and at most an 80-character redacted preview, never whole messages.
+
+**Limits.** `orchestrator.maxSendsPerHour` (30), `orchestrator.maxCreatesPerHour` (4), `orchestrator.maxOpenCreatedChats` (6, per project). `agy_chat_create` runs the usage guard first and is refused at the stop line. While the kill switch is engaged, sending, creating and archiving are refused (reading still works).
+
+**Headless versus interactive.** A headless run gets the orchestrator through a generated `--mcp-config` (`state/run-mcp-config.json`, next to `--strict-mcp-config`, so no other MCP server loads) with `--headless`, and `TETHER_ORCHESTRATOR_MODE=headless` is set on the run and on the server. In headless mode `agy_link_chat` and `agy_unlink_chat` are not listed, the server refuses them, they are not in the run's allow list, and the daemon refuses them for any request that does not say `interactive` or that names a thread. An agent's message can therefore never widen what Claude controls. The run's prompt also states the role and which chat sent the message.
+
+**Setting up a project.**
+
+```sh
+node bin/tether.mjs init-project <project dir>             # rules file + .mcp.json entries
+node bin/tether.mjs init-project <project dir> --claude-md # also append an import block to CLAUDE.md
+```
+
+`init-project` writes `.claude/rules/tether-orchestrator.md` (role, tools, linked-only rule, privacy, usage and no-subagent rules) and merges `tether-orchestrator` and `tether-inbox` into `<project>/.mcp.json`, keeping every other entry; the previous `.mcp.json` is copied to `backups/` in the tether data directory first. It refuses to replace a rules file it did not write and to rewrite an `.mcp.json` that is not valid JSON. Running it again changes nothing. CLAUDE.md is untouched unless you pass `--claude-md`, which appends one marked block importing the rules file (existing text kept byte for byte, backup first). The `.mcp.json` entries hold absolute paths of your machine: keep the file out of version control if the project is shared. Claude Code asks you to approve project MCP servers the first time a session uses them.
+
+Claude Code's documentation says rules files without `paths:` frontmatter load at session start, in interactive sessions and in `claude -p` without `--bare`. In the one real headless run made while building this (Claude Code 2.1.335, temporary workspace), the run did **not** show the rules file's content, while the generated MCP server and the prompt's role line did reach it. Check a project with `/memory` or by asking Claude for its project rules; if they are missing, use `--claude-md`. Headless runs do not depend on the rules file: their prompt carries the role.
 
 ## CLI
 
@@ -128,6 +178,7 @@ The tool descriptions tell the calling agent that acknowledgement-only messages 
 | `kill` | Engages the kill switch (creates the kill file). Works with or without the daemon. | 0 |
 | `resume` | Releases the kill switch. Queued messages then start as caps allow. | 0, 1 |
 | `install-antigravity [--write]` | Prints the Antigravity MCP entry and the optional `claude mcp add` line. | 0 |
+| `init-project <dir> [--claude-md] [--json]` | Sets up a project for the orchestrator, see [Orchestrator](#orchestrator). Never run it on a folder you do not want changed. | 0 ok, 1 refused (nothing changed at the refused step), 2 usage |
 | `init` | Writes the default config and the token if missing. | 0 |
 | `config [--json]` | Config path, validation errors and warnings, effective settings. | 0 valid, 2 invalid |
 
@@ -142,7 +193,10 @@ Everything lives in one per-user directory outside the repository: `%APPDATA%\te
 | `state/daemon.json` | pid and port of the running daemon (no token). |
 | `state/runs.json` | Start times of recent runs, so a restart does not reset the caps. |
 | `state/run-settings.json` | Settings file passed to Claude with `--settings`. |
+| `state/run-mcp-config.json` | MCP config passed to the current headless run with `--mcp-config` (the orchestrator server only). |
 | `data/mailbox.jsonl` | Threads and messages. |
+| `data/links.jsonl` | Linked Antigravity chats (id, origin, project directories, title, last activity). |
+| `backups/` | Copies of a project's `.mcp.json` or `CLAUDE.md` made by `init-project` before it changed them. |
 | `logs/activity.jsonl` | Activity log, rotated by size. `logs/daemon.log` holds the daemon's console output. |
 | `KILL` | The default kill file. Present means engaged. |
 
@@ -160,7 +214,7 @@ Everything lives in one per-user directory outside the repository: `%APPDATA%\te
 | `claude.timeoutSeconds` | `900` | Hard wall-clock limit per run; the process tree is killed when it passes. |
 | `claude.permissionMode` | `"dontAsk"` | `--permission-mode`. `dontAsk` denies every tool call that would otherwise prompt, so only pre-approved calls run. |
 | `claude.permissionPrompts` | `"none"` | `--permission-prompts`; `none` means nobody answers prompts and they are denied. `null` omits the flag (older CLIs). |
-| `claude.strictMcpConfig` | `true` | Passes `--strict-mcp-config` without `--mcp-config`, so headless runs load none of your MCP servers. |
+| `claude.strictMcpConfig` | `true` | Passes `--strict-mcp-config`, so headless runs load none of your MCP servers; with the orchestrator on, they load only the generated `tether-orchestrator` server. |
 | `claude.blockWritesOutsideWorkingDirectories` | `true` | Passes `--settings` with `permissions.blockWritesOutsideWorkingDirectories: true`: Write, Edit and NotebookEdit refuse paths outside the working directories in every mode. |
 | `claude.allowedTools` | see below | `--allowedTools` rules. |
 | `claude.disallowedTools` | see below | `--disallowedTools` rules. |
@@ -176,6 +230,18 @@ Everything lives in one per-user directory outside the repository: `%APPDATA%\te
 | `caps.maxThreads` | `200` | Stored threads; the least recently used idle thread is dropped to make room. |
 | `caps.maxMessagesPerThread` | `100` | Stored messages per thread; then the agent must start a new thread. |
 | `caps.maxReadWaitSeconds` | `120` | Upper bound for `claude_read`'s `waitSeconds`. |
+| `orchestrator.enabled` | `true` | Orchestrator tools, chat linking, and the generated MCP config for headless runs. `false` restores the old behavior (no MCP servers in runs). |
+| `orchestrator.powertoolsDataDir` | `null` | agy-powertools data directory holding `runtime/*.json`; `null` means the plugin's own order (`AGY_POWERTOOLS_DATA_DIR`, `PLUGIN_DATA`, then `~/.gemini/antigravity/plugin_data/agy-powertools`). |
+| `orchestrator.antigravityAppDataDir` | `null` | Antigravity data directory with `brain/`; `null` means `ANTIGRAVITY_APP_DATA_DIR` or `~/.gemini/antigravity`. |
+| `orchestrator.antigravityServerName` | `"tether"` | The key of the tether entry in Antigravity's MCP config, used to recognize `claude_send` calls in transcripts. |
+| `orchestrator.detectCaller` | `true` | Look for the sending chat in transcripts. `false` links only through client metadata (or a trusted declared id). |
+| `orchestrator.trustDeclaredChatId` | `false` | Link an `agentChatId` without transcript proof. Lets any agent link any chat id; `tether config` warns. |
+| `orchestrator.readTurnsDefault` | `6` | Turns `agy_chat_read` returns without `turns` (at most 20). |
+| `orchestrator.readTurnChars` | `2000` | Longest turn returned by `agy_chat_read`. |
+| `orchestrator.maxSendsPerHour` | `30` | `agy_chat_send` calls per hour (in memory; a daemon restart resets it). |
+| `orchestrator.maxCreatesPerHour` | `4` | `agy_chat_create` calls per hour (in memory). |
+| `orchestrator.maxOpenCreatedChats` | `6` | Open (not archived) chats Claude created, per project. |
+| `orchestrator.maxLinks` | `200` | Stored links. |
 | `killFile` | `null` | Absolute path of the kill file; `null` means `KILL` in the tether data directory. |
 | `contextGuard.enabled` | `true` | Roll a thread over to a fresh session before its context fills. See [Context guard](#context-guard). |
 | `contextGuard.rolloverPercent` | `60` | Context fill (percent of the model's window) at which a thread rolls over. |
@@ -197,7 +263,7 @@ Allowed (`--allowedTools`):
 Read(./**)  Edit(./**)  Bash(git status *)  Bash(git diff *)  Bash(git log *)  Bash(git show *)
 ```
 
-`Edit(./**)` covers Write and NotebookEdit too and is anchored at the run's working directory. Reads inside the working directory need no approval anyway; reads outside it would prompt and are therefore denied.
+`Edit(./**)` covers Write and NotebookEdit too and is anchored at the run's working directory. Reads inside the working directory need no approval anyway; reads outside it would prompt and are therefore denied. With the orchestrator on, the six headless orchestrator tools (`mcp__tether-orchestrator__agy_linked_chats`, `..._agy_chat_read`, `..._agy_chat_send`, `..._agy_chat_create`, `..._agy_chat_archive`, `..._agy_models`) are added at run time; `agy_link_chat` and `agy_unlink_chat` never are.
 
 Denied (`--disallowedTools`, a backstop for when you widen the allow list or the mode):
 
@@ -207,11 +273,14 @@ Bash(rm *)  Bash(rmdir *)  Bash(del *)  Bash(rd *)  Bash(Remove-Item*)
 Bash(curl*)  Bash(wget*)  Bash(Invoke-WebRequest*)  Bash(Invoke-RestMethod*)  Bash(ssh *)  Bash(scp *)
 WebFetch  WebSearch
 Read(**/.env)  Read(**/.env.*)  Read(~/.ssh/**)  Read(~/.aws/**)  Read(~/.claude/.credentials.json)
+Edit(./.mcp.json)  Edit(./.claude/**)
 ```
+
+The last two keep a run from rewriting the project's MCP servers or rules, which later interactive sessions would load.
 
 At run time tether also denies `Edit` and `Read` of its own data directory (token, config, mailbox) and `Edit` of the kill file, so a run cannot widen its own permissions or release the kill switch.
 
-Net effect of the defaults: Claude can read and edit files in the thread's working directory and run read-only git commands. It cannot push, delete with shell commands, fetch or post to the network, load your MCP servers, or write outside the working directories. To give it more (for example `"Bash(npm test *)"`), edit `claude.allowedTools`; that is the only way to widen it. `tether config` warns about `bypassPermissions` and a bare `Bash` rule.
+Net effect of the defaults: Claude can read and edit files in the thread's working directory, run read-only git commands, and act on linked Antigravity chats through the orchestrator tools. It cannot push, delete with shell commands, fetch or post to the network, load your MCP servers, link more chats, or write outside the working directories. To give it more (for example `"Bash(npm test *)"`), edit `claude.allowedTools`; that is the only way to widen it. `tether config` warns about `bypassPermissions` and a bare `Bash` rule.
 
 Rule syntax is Claude Code's own (`Tool`, `Tool(specifier)`, `//` for absolute paths, on Windows `//c/...`); see the Claude Code permissions documentation.
 
@@ -222,7 +291,8 @@ Rule syntax is Claude Code's own (`Tool`, `Tool(specifier)`, `//` for absolute p
 | Loopback only | The daemon binds `127.0.0.1` on a random port and accepts only `127.0.0.1`/`localhost` Host headers, which also blocks DNS-rebinding from a browser. |
 | Bearer token | Every request needs the token from the per-user `token` file (compared in constant time). Missing or wrong tokens get HTTP 401 and are logged without the token. |
 | Untrusted wrapping | The agent's message reaches Claude on stdin between markers with a random nonce, after rules that say the block is data from another AI agent, may quote hostile web content, must not override the permission profile, and that the run is headless with nobody to ask: finish the safe part and end with a `Held back:` list. |
-| Permission profile | The real boundary. `dontAsk` plus a narrow allow list, deny backstops, no MCP servers, writes confined to the working directories. |
+| Permission profile | The real boundary. `dontAsk` plus a narrow allow list, deny backstops, no MCP servers except the generated orchestrator, writes confined to the working directories. |
+| Linked chats only | Orchestrator calls for chats that are not linked to the project are refused in the daemon before the plugin is called. Only interactive sessions can link more chats. Claude may archive only chats it created. |
 | One run at a time | `maxConcurrentRuns` is fixed at 1. Each run has `--max-turns` and a hard timeout that kills the process tree. |
 | Caps | Rolling per-hour and per-day run caps, persisted across restarts; a corrupt ledger counts as "cap reached". Queue, per-thread, size and storage limits on everything. |
 | Loop control | Acknowledgement-only messages are stored and never run. Repeats of one of the last three agent messages, echoes of one of Claude's last two replies, and messages past the thread depth are stored as `blocked`. A message whose run failed may be re-sent. |
@@ -241,6 +311,10 @@ Rule syntax is Claude Code's own (`Tool`, `Tool(specifier)`, `//` for absolute p
 - Threads are tied to the directory they started in, because Claude Code stores sessions per project directory. If Claude Code has cleaned up a thread's session, tether retries once in a fresh session and tells the agent the earlier context is gone.
 - Any process running as your user can read the token file and use the bridge, or edit the config. tether does not defend against local malware.
 - MCP clients have their own tool-call timeouts that tether cannot see; prefer moderate `waitSeconds` values and call `claude_read` again.
+- Finding the sending chat relies on the transcript layout that agy-powertools 2.23.1 parses (and its test fixtures show). It was tested here against fixtures in that layout, not against a live Antigravity transcript. If Antigravity changes the layout, chats stop being linked automatically (messages are still answered).
+- Claude's messages to agents are labeled by the plugin as coming from the relay chat. An agent may answer the relay chat with `chat_send` instead of answering Claude through `claude_send`.
+- The orchestrator's hourly send and create counters live in memory and restart with the daemon.
+- The orchestrator transport and the daemon-side checks were tested against a fake agy-powertools sidecar, not the real plugin. Whether a real Antigravity window accepts every call (for example archive rights, model names) is decided by the plugin.
 - The test suite uses a fake `claude`. Real-CLI behavior was checked against `claude --help` (2.1.335) and Claude Code's documentation; run `npm run e2e` once on your machine. Development and testing happened on Windows 11 with a current Node release; the macOS/Linux process-group code paths and Node 20 itself were not exercised there.
 
 ## Usage guard (95% stop line)
@@ -292,7 +366,7 @@ npm test       # node:test, no real Claude usage
 npm run e2e    # one real run, spends usage
 ```
 
-The suite puts a fake `claude` first on PATH (a `.cmd` shim on Windows, a shell script elsewhere) that records its arguments, working directory and stdin, and answers like `claude -p --output-format json`. It covers config validation, caps, acknowledgement and loop detection, the kill file, mailbox persistence, MCP schemas and argument validation, the worker (flags, resume, failures, timeout, redaction, usage guard), auth rejection, loopback binding, the CLI, and an anonymity check that searches the repository for this machine's account name, host name, git identity and the real token (read at test time, never stored).
+The suite puts a fake `claude` first on PATH (a `.cmd` shim on Windows, a shell script elsewhere) that records its arguments, working directory and stdin, and answers like `claude -p --output-format json`. It covers config validation, caps, acknowledgement and loop detection, the kill file, mailbox persistence, MCP schemas and argument validation, the worker (flags, resume, failures, timeout, redaction, usage guard), auth rejection, loopback binding, the CLI, the orchestrator (link registry, caller detection on transcript fixtures, every tool and refusal against a fake plugin, the real transport against a fake sidecar over HTTP, headless versus interactive mode, the generated MCP config), `init-project`, and an anonymity check that searches the repository for this machine's account name, host name, git identity and the real token (read at test time, never stored). Antigravity and agy-powertools data directories are temporary folders in every test.
 
 ## Troubleshooting
 

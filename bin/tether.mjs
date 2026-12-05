@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { formatActivity, readActivity } from '../lib/activity-log.mjs';
 import { atomicWriteFile, atomicWriteJson } from '../lib/atomic-fs.mjs';
 import { callDaemon } from '../lib/client.mjs';
 import { DEFAULT_CONFIG, loadConfig, writeDefaultConfig } from '../lib/config.mjs';
 import { readDaemonState, startDaemon } from '../lib/daemon.mjs';
+import { initProject } from '../lib/init-project.mjs';
 import { isMainModule } from '../lib/mcp-stdio.mjs';
 import { pathsFor, tetherHome } from '../lib/paths.mjs';
 import { ensureToken } from '../lib/token.mjs';
@@ -27,6 +28,10 @@ Usage: tether <command> [options]
   kill                          Engage the kill switch: no runs start, a running run is terminated.
   resume                        Release the kill switch.
   install-antigravity [--write] Print the MCP config entry for Antigravity (--write also saves it to a snippet file).
+  init-project <dir> [--claude-md] [--json]
+                                Orient Claude in a project: add .claude/rules/tether-orchestrator.md and merge the
+                                tether-orchestrator and tether-inbox servers into <dir>/.mcp.json. CLAUDE.md is untouched
+                                unless --claude-md, which appends one marked import block (existing text kept).
   init                          Write the default config and the token if they do not exist yet.
   config [--json]               Show the config path, validation result and effective settings.
   help                          Show this help.
@@ -215,6 +220,26 @@ export async function main(argv, { env = process.env, out = s => console.log(s),
       out('');
       out('Optional, for an interactive Claude Code session to read and answer the mailbox:');
       out(`  claude mcp add --scope user tether-inbox -- "${process.execPath}" "${join(ROOT, 'bin', 'claude-mcp.mjs')}"`);
+      out('');
+      out('To make Claude the orchestrator of a project\'s agents in interactive sessions too: tether init-project <project dir>');
+      return 0;
+    }
+
+    case 'init-project': {
+      const target = flags._[0];
+      if (!target) { err('Usage: tether init-project <project directory>'); return 2; }
+      const res = initProject(resolve(target), { home, backupsDir: paths.backups, tetherHomeOverride: env.TETHER_HOME ? home : null, claudeMd: Boolean(flags['claude-md']) });
+      if (flags.json) out(JSON.stringify(res, null, 2));
+      for (const a of res.actions || []) if (!flags.json) out(`${a.action.padEnd(9)} ${a.file}${a.servers ? ` (${a.servers.join(', ')})` : ''}${a.backup ? `; previous file copied to ${a.backup}` : ''}`);
+      if (!res.ok) { err(`init-project: ${res.error}`); return 1; }
+      if (!flags.json) {
+        out('');
+        if (!flags['claude-md']) out('CLAUDE.md was not touched. Claude Code documents that it loads .claude/rules/*.md at session start.');
+        out('Check in the project with /memory, or ask Claude for its project rules. If the rules are missing, run again with');
+        out('--claude-md: it appends one marked block importing the rules file to CLAUDE.md (existing text is kept, backup first).');
+        out('.mcp.json now holds absolute paths of this machine (node and tether-bridge): keep it out of version control');
+        out('if the project is shared. Claude Code asks you to approve project MCP servers the first time a session uses them.');
+      }
       return 0;
     }
 

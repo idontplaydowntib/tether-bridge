@@ -50,17 +50,22 @@ export function makeSetup(t, { config = {} } = {}) {
   mkdirSync(join(ws, 'sub'), { recursive: true });
   installFakeClaude(bin);
   const record = join(root, 'record.jsonl');
-  const full = merge({ workspaces: [ws], claude: { timeoutSeconds: 30 } }, config);
+  // Antigravity and agy-powertools data live in temp folders too, so no test ever looks at this machine's real ones.
+  const agyApp = join(root, 'agy-app');
+  const agyData = join(root, 'agy-data');
+  mkdirSync(join(agyApp, 'brain'), { recursive: true });
+  mkdirSync(agyData, { recursive: true });
+  const full = merge({ workspaces: [ws], claude: { timeoutSeconds: 30 }, orchestrator: { antigravityAppDataDir: agyApp, powertoolsDataDir: agyData } }, config);
   writeFileSync(join(home, 'config.json'), JSON.stringify(full, null, 2));
   const env = envWithPath(bin, { FAKE_CLAUDE_RECORD: record, CLAUDECODE: '1' });
-  return { root, home, ws, wsReal: realDir(ws), bin, record, env, paths: pathsFor(home) };
+  return { root, home, ws, wsReal: realDir(ws), bin, record, env, agyApp, agyData, paths: pathsFor(home) };
 }
 
-export function makeBridge(t, setup, { now, token = TEST_TOKEN } = {}) {
+export function makeBridge(t, setup, { now, token = TEST_TOKEN, agyTransport, detectCaller } = {}) {
   const loaded = loadConfig(setup.paths.config);
   assert.ok(loaded.ok, loaded.errors?.join('\n'));
   const log = createActivityLog(setup.paths.activityLog, { secrets: () => [token] });
-  const bridge = createBridge({ config: loaded.config, paths: setup.paths, token, env: setup.env, log, tickMs: 50, ...(now ? { now } : {}) });
+  const bridge = createBridge({ config: loaded.config, paths: setup.paths, token, env: setup.env, log, tickMs: 50, ...(now ? { now } : {}), ...(agyTransport ? { agyTransport } : {}), ...(detectCaller ? { detectCaller } : {}) });
   t.after(() => bridge.stop());
   return bridge;
 }

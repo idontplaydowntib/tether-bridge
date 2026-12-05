@@ -32,9 +32,13 @@ test('a queued message starts one headless run with the verified flags; the prom
   assert.equal(argv.includes('--resume'), false, 'a new thread starts a new session');
   const settingsFile = argAfter(argv, '--settings');
   assert.deepEqual(JSON.parse(readFileSync(settingsFile, 'utf8')), { permissions: { blockWritesOutsideWorkingDirectories: true } });
-  assert.deepEqual(argList(argv, '--allowedTools'), ['Read(./**)', 'Edit(./**)', 'Bash(git status *)', 'Bash(git diff *)', 'Bash(git log *)', 'Bash(git show *)']);
+  assert.deepEqual(argList(argv, '--allowedTools'), [
+    'Read(./**)', 'Edit(./**)', 'Bash(git status *)', 'Bash(git diff *)', 'Bash(git log *)', 'Bash(git show *)',
+    'mcp__tether-orchestrator__agy_linked_chats', 'mcp__tether-orchestrator__agy_chat_read', 'mcp__tether-orchestrator__agy_chat_send',
+    'mcp__tether-orchestrator__agy_chat_create', 'mcp__tether-orchestrator__agy_chat_archive', 'mcp__tether-orchestrator__agy_models'
+  ]);
   const denied = argList(argv, '--disallowedTools');
-  for (const rule of ['Bash(git push*)', 'WebFetch', 'WebSearch', 'Bash(curl*)', 'Bash(rm *)']) assert.ok(denied.includes(rule), rule);
+  for (const rule of ['Bash(git push*)', 'WebFetch', 'WebSearch', 'Bash(curl*)', 'Bash(rm *)', 'Edit(./.mcp.json)', 'Edit(./.claude/**)']) assert.ok(denied.includes(rule), rule);
   assert.ok(denied.includes(`Edit(${toRulePath(setup.paths.home)}/**)`), 'the bridge home is protected from edits');
   assert.ok(denied.includes(`Read(${toRulePath(setup.paths.home)}/**)`), 'the token cannot be read');
   assert.ok(denied.includes(`Edit(${toRulePath(setup.paths.defaultKillFile)})`), 'the kill file cannot be edited');

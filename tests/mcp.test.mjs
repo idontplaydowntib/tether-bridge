@@ -19,7 +19,9 @@ test('Antigravity tool schemas: names, strict arguments, and anti-loop guidance'
   }
   const send = tools[0];
   assert.deepEqual(send.inputSchema.required, ['message']);
-  assert.deepEqual(Object.keys(send.inputSchema.properties), ['message', 'threadId', 'workingDir']);
+  assert.deepEqual(Object.keys(send.inputSchema.properties), ['message', 'threadId', 'workingDir', 'agentChatId']);
+  assert.match(send.description, /links your chat to Claude/);
+  assert.match(send.inputSchema.properties.agentChatId.description, /chat_list/);
   assert.match(send.description, /only acknowledges .* needs no reply/);
   assert.match(send.description, /never starts a run for them/);
   assert.match(send.description, /Do not loop/);

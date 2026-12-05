@@ -18,7 +18,7 @@ process.stdin.on('end', async () => {
       stdin,
       cwd: process.cwd(),
       pid: process.pid,
-      env: { CLAUDECODE: process.env.CLAUDECODE ?? null, TETHER_HOME: process.env.TETHER_HOME ?? null }
+      env: { CLAUDECODE: process.env.CLAUDECODE ?? null, TETHER_HOME: process.env.TETHER_HOME ?? null, TETHER_ORCHESTRATOR_MODE: process.env.TETHER_ORCHESTRATOR_MODE ?? null }
     }) + '\n');
   }
   const m = stdin.match(/<<<AGENT_MESSAGE ([0-9a-f]+)>>>\n([\s\S]*)\n<<<END_AGENT_MESSAGE \1>>>/);

@@ -1,0 +1,32 @@
+# Runtime data never belongs in the repository. tether keeps it in the per-user config directory
+# (%APPDATA%\tether-bridge on Windows); these patterns catch copies made by hand or a TETHER_HOME pointed here.
+node_modules/
+.tether/
+state/
+data/
+logs/
+token
+*.token
+KILL
+config.json
+config.local.json
+antigravity-mcp-snippet.json
+mailbox.jsonl
+activity*.jsonl
+runs.json
+run-settings.json
+daemon.json
+*.log
+*.tmp
+
+# Secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

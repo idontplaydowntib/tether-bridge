@@ -1,0 +1,19 @@
+{
+  "name": "tether-bridge",
+  "version": "0.1.0",
+  "description": "Local bridge that lets Antigravity agents hand work to headless Claude Code runs and read the replies.",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "tether": "bin/tether.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test",
+    "start": "node bin/tether.mjs start",
+    "e2e": "node scripts/e2e-real-claude.mjs"
+  }
+}

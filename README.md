@@ -260,8 +260,10 @@ Everything lives in one per-user directory outside the repository: `%APPDATA%\te
 Allowed (`--allowedTools`):
 
 ```
-Read(./**)  Edit(./**)  Bash(git status *)  Bash(git diff *)  Bash(git log *)  Bash(git show *)
+Read(./**)  Edit(./**)  Bash(git status)  Bash(git status --short)  Bash(git diff)  Bash(git diff --stat)  Bash(git log --oneline -n 20)
 ```
+
+The git rules are exact commands on purpose. A trailing `*` would also admit flags such as `--output=<path>` (writes any file), `--no-index` (reads any file) and `-c`, and a written `.git/config` can name a command that git then runs.
 
 `Edit(./**)` covers Write and NotebookEdit too and is anchored at the run's working directory. Reads inside the working directory need no approval anyway; reads outside it would prompt and are therefore denied. With the orchestrator on, the six headless orchestrator tools (`mcp__tether-orchestrator__agy_linked_chats`, `..._agy_chat_read`, `..._agy_chat_send`, `..._agy_chat_create`, `..._agy_chat_archive`, `..._agy_models`) are added at run time; `agy_link_chat` and `agy_unlink_chat` never are.
 
@@ -277,6 +279,8 @@ Edit(./.mcp.json)  Edit(./.claude/**)
 ```
 
 The last two keep a run from rewriting the project's MCP servers or rules, which later interactive sessions would load.
+
+**Always-on denies.** Your config lists replace the defaults, so protection that must not depend on them is added in code to every run: `Edit` of `./.mcp.json`, `./.claude/**`, `./CLAUDE.md`, `./CLAUDE.local.md`, `./AGENTS.md` and `./.git/**`; git with `--output`, `--no-index`, `config`, or `-c`; and `Edit` of the folder that holds tether-bridge's own code, in case a workspace contains it (a run could otherwise rewrite the scripts that the next run, an interactive session and Antigravity start).
 
 At run time tether also denies `Edit` and `Read` of its own data directory (token, config, mailbox) and `Edit` of the kill file, so a run cannot widen its own permissions or release the kill switch.
 

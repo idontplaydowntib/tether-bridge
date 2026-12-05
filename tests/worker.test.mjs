@@ -33,7 +33,7 @@ test('a queued message starts one headless run with the verified flags; the prom
   const settingsFile = argAfter(argv, '--settings');
   assert.deepEqual(JSON.parse(readFileSync(settingsFile, 'utf8')), { permissions: { blockWritesOutsideWorkingDirectories: true } });
   assert.deepEqual(argList(argv, '--allowedTools'), [
-    'Read(./**)', 'Edit(./**)', 'Bash(git status *)', 'Bash(git diff *)', 'Bash(git log *)', 'Bash(git show *)',
+    'Read(./**)', 'Edit(./**)', 'Bash(git status)', 'Bash(git status --short)', 'Bash(git diff)', 'Bash(git diff --stat)', 'Bash(git log --oneline -n 20)',
     'mcp__tether-orchestrator__agy_linked_chats', 'mcp__tether-orchestrator__agy_chat_read', 'mcp__tether-orchestrator__agy_chat_send',
     'mcp__tether-orchestrator__agy_chat_create', 'mcp__tether-orchestrator__agy_chat_archive', 'mcp__tether-orchestrator__agy_models'
   ]);

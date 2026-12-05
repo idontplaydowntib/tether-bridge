@@ -42,7 +42,8 @@ try {
   const reply = read.latestReply?.text ?? '(no reply)';
   console.log(`e2e: status=${read.messages[0]?.status} exitCode=${end?.exitCode} subtype=${end?.subtype} turns=${end?.numTurns} durationMs=${end?.durationMs}`);
   console.log(`e2e: reply=${JSON.stringify(reply.slice(0, 500))}`);
-  exitCode = /^\W*pong\W*$/i.test(reply.trim()) ? 0 : 1;
+  // The prompt wrapper asks Claude to add a "Held back" line, so the reply may be longer than one word.
+  exitCode = /^\W*pong\b/i.test(reply.trim()) ? 0 : 1;
   console.log(exitCode === 0 ? 'e2e: PASS' : 'e2e: FAIL (reply was not PONG)');
 } catch (error) {
   console.error(`e2e: FAIL ${error.message}`);

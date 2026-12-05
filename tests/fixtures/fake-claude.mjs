@@ -24,7 +24,12 @@ process.stdin.on('end', async () => {
   const m = stdin.match(/<<<AGENT_MESSAGE ([0-9a-f]+)>>>\n([\s\S]*)\n<<<END_AGENT_MESSAGE \1>>>/);
   const message = m ? m[2] : '';
   const sessionId = resume || randomUUID();
-  const result = (fields) => process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, session_id: sessionId, num_turns: 1, total_cost_usd: 0, duration_ms: 5, ...fields }));
+  // Shaped like the measured Claude Code 2.1.335 result: usage totals plus modelUsage.<model>.contextWindow. FAKE:BIG fills 70%.
+  const big = message.includes('FAKE:BIG');
+  const usage = { input_tokens: 2, cache_creation_input_tokens: big ? 100_000 : 40_000, cache_read_input_tokens: big ? 599_998 : 0, output_tokens: 4 };
+  const modelUsage = { 'fake-model': { contextWindow: 1_000_000 } };
+  const result = (fields) => process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, session_id: sessionId, num_turns: 1, total_cost_usd: 0, duration_ms: 5, usage, modelUsage, ...fields }));
+  if (/^Write a handoff summary/.test(stdin)) { result({ result: 'HANDOFF: the agent asked for X, X is done, Y is open.' }); return; }
 
   if (message.includes('FAKE:SLEEP')) await new Promise(r => setTimeout(r, 60_000));
   if (message.includes('FAKE:FAIL')) { process.stderr.write('fake failure for tests\n'); process.exit(1); }

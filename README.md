@@ -177,6 +177,9 @@ Everything lives in one per-user directory outside the repository: `%APPDATA%\te
 | `caps.maxMessagesPerThread` | `100` | Stored messages per thread; then the agent must start a new thread. |
 | `caps.maxReadWaitSeconds` | `120` | Upper bound for `claude_read`'s `waitSeconds`. |
 | `killFile` | `null` | Absolute path of the kill file; `null` means `KILL` in the tether data directory. |
+| `contextGuard.enabled` | `true` | Roll a thread over to a fresh session before its context fills. See [Context guard](#context-guard). |
+| `contextGuard.rolloverPercent` | `60` | Context fill (percent of the model's window) at which a thread rolls over. |
+| `contextGuard.handoffMaxChars` | `6000` | Longest handoff summary that is stored and passed on. |
 | `usageGuard.command` | `null` | Usage guard executable (off when `null`). See [Usage guard](#usage-guard-95-stop-line). |
 | `usageGuard.args` | `[]` | Its arguments. |
 | `usageGuard.timeoutSeconds` | `30` | The guard is killed after this and counts as unknown. |
@@ -267,6 +270,12 @@ The command runs without a shell before every run, with `TETHER_STOP_LINE_PERCEN
 ```
 
 Where the number comes from is up to you: a script you trust, or updating the file by hand after checking your usage in Claude Code. Claude Code has a `/usage` command; whether its output can be read reliably from a script was not verified for this project.
+
+## Context guard
+
+Every run reports its token usage. Measured on Claude Code 2.1.335, the fill is `usage.input_tokens + cache_creation_input_tokens + cache_read_input_tokens` against `modelUsage.<model>.contextWindow`. When a thread passes `contextGuard.rolloverPercent`, the bridge asks that same session for a short handoff summary (one extra resumed run). The thread's next message starts a fresh session, and the handoff is placed in its prompt once. The agent sees one continuous thread.
+
+For a run with several turns the usage totals add up every turn, so the fill can be overstated. That makes a rollover come early, never late. A failed handoff run is logged as `context-rollover-failed` and the thread keeps its current session. This does not send `/compact`: whether `/compact` works inside a headless run has not been verified.
 
 ## How headless runs spend plan usage
 

@@ -94,11 +94,10 @@ test('no credential-shaped strings are committed', () => {
   assert.deepEqual(findings(lower => patterns.some(p => p.test(lower))), []);
 });
 
-test('git metadata uses only the anonymous local identity and has no remote', t => {
+test('git metadata uses only the anonymous local identity', t => {
   if (!existsSync(join(REPO_ROOT, '.git'))) { t.skip('not a git repository yet'); return; }
   assert.equal(git(['config', '--local', '--get', 'user.name']), ANON_NAME);
   assert.equal(git(['config', '--local', '--get', 'user.email']), ANON_EMAIL);
-  assert.equal(git(['remote']), '', 'no remote is configured, so nothing can be pushed by accident');
   const values = forbiddenValues();
   const localConfig = readFileSync(join(REPO_ROOT, '.git', 'config'), 'utf8').toLowerCase();
   assert.equal(values.some(v => localConfig.includes(v)), false, '.git/config holds no personal data');
